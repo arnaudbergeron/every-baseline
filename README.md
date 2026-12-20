@@ -1,7 +1,7 @@
 # Baseline scores from arXiv papers
 
-This code builds a database of baseline scores: the benchmark results that papers report for released language models,
-each with the evaluation settings the paper states. It goes from arXiv metadata to a table of verified scores.
+This code extracts baseline scores that papers report, with the evaluation settings the paper states. 
+The pipeline goes from arXiv metadata to a table of verified scores.
 
 ```
 01_harvest_metadata   arXiv metadata                      data/oai/*.jsonl
