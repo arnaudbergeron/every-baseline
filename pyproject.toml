@@ -11,10 +11,6 @@ dependencies = ["openai>=1.0", "httpx", "tqdm"]
 
 [project.optional-dependencies]
 serve = ["vllm==0.29.0"]
-test = ["pytest"]
 
 [tool.setuptools]
 packages = ["baselinedb"]
-
-[tool.pytest.ini_options]
-pythonpath = ["."]

@@ -57,8 +57,7 @@ parts: 1,463 papers that cite DAPO (arXiv 2503.14476); a monthly selection fille
 and all remaining papers of tier 2 (`--tiers 2 --per-month 100000`). The `source` column says where each paper comes
 from.
 
-Every step can be stopped and run again: it continues where it stopped. On a Slurm cluster, `slurm/with_server.sbatch`
-starts the server and runs one of the GPU steps against it.
+Every step can be stopped and run again: it continues where it stopped.
 
 Only one process may write a database at a time. On a network file system, do not even read it from another machine
 while a step is writing it: SQLite's locks do not cross machines and the file can be corrupted.
@@ -101,9 +100,3 @@ aggregation and number of turns. It returns None for a row that cannot be compar
 - `05_extract.py` labels agentic benchmarks immediately, so the verifier does not see them. We added that list after our
   verification run, where these rows were checked first and then excluded. They are excluded in both cases.
 - Pages are fetched at the listed version, but arXiv may render a page again, which can change its text slightly.
-
-## Tests
-
-```bash
-pip install pytest && pytest
-```
