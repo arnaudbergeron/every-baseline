@@ -1,0 +1,141 @@
+# Auditing extracted rows
+
+The database collects BASELINE scores: a released checkpoint (open or API model) evaluated as released, so that the
+spread between papers' numbers for the same (model, benchmark) cell measures the evaluation harness. Each row below
+was extracted automatically from a paper and claims: in paper `arxiv_id`, model `base_model` scored `score` on
+`benchmark`, measured as `metric` / `aggregation` (k = `k`), in the table `table_caption`, under `eval_setting`.
+
+The paper text the extractor read is given below (tables are " | "-delimited, one table row per line). Use only that text. Find the table: search the text for the score and for words of the caption.
+You are the auditor: there is no hidden expected answer to guess. Decide from the paper text and these rules.
+
+**verdict = correct** only if ALL hold:
+1. The number is printed in the paper, in the row for this model and the column for this benchmark.
+2. `base_model` names that checkpoint. Spelling differences are fine; a different size, base vs instruct, or a
+   different release is not.
+   Read `base_model` as the Hugging Face repo it resolves to (the canonical id in the NAME LOOKUP; a bare
+   name resolves to the repo of exactly that name). If the paper evaluated a different release (its text,
+   a link it gives, or a row label such as "Base" shows the X-Base release while the row says X, which
+   resolves to the instruct release), the row is `wrong_model`, even when the paper prints the bare name.
+3. `benchmark` names that benchmark. A subset the authors curated or filtered, a translated / modified version, a
+   per-category breakdown column (when the benchmark's overall score is printed beside it), or a different split counts
+   as wrong. A RANDOM sample the paper drew (e.g. "we randomly sample 1000 instances") is fine: it estimates the same
+   quantity; say so in `evidence`.
+4. The number is a performance score (accuracy, pass@k, F1, win rate...), not a cost, length, latency, memory,
+   perplexity, divergence, calibration measure, or a difference between two scores.
+5. The number is the checkpoint as released: no training, fine-tuning, LoRA, or RL by this paper or by an unreleased
+   third party produced it. A released model under its own release name is fine. In-context examples in the prompt
+   are not training.
+6. `aggregation` is right. There are only three values, and the number after @ in `aggregation` is NOT the number of
+   samples:
+   - `mean@1`: each sample is scored on its own and the scores are averaged. This covers greedy, a single sample,
+     accuracy, pass@1, AND every average over several samples or runs: avg@k, Mean@k, mean@k, "average pass@1
+     over k samples", "averaged over 3 seeds". `k` then records how many samples were averaged, so
+     `aggregation` mean@1 with `k` 16 is CORRECT for a paper's avg@16 or Mean@16. Never mark it wrong for that.
+   - `maj@k`: k samples, the answer chosen by voting (maj@k, cons@k, self-consistency).
+   - `pass@k` (k > 1): correct if ANY of k samples is correct (pass@k, Best@k, oracle@k, coverage).
+   `wrong_aggregation` means one of these three was confused with another (e.g. a voted or any-of-k number
+   recorded as mean@1), never a mismatch between `k` and the paper's sample count.
+7. `score_pct` puts it on 0-100 correctly (`score_scale` fraction = multiplied by 100).
+8. The row should NOT be excluded from cross-paper comparison (see below).
+
+Otherwise **verdict = wrong**, with ONE `error_type` (the first failing check among 1-7):
+`number_not_found` | `wrong_model` | `wrong_benchmark` | `not_a_score` | `trained` | `wrong_aggregation` |
+`wrong_scale` | `other`. If only check 8 fails: a row that should be excluded but is not has `error_type` null and `excluded_reason` set; a row that is excluded but should not be has `error_type` `other` and `excluded_reason` null.
+
+**verdict = unsure** only when the text genuinely cannot decide it; say why in `evidence`.
+
+**excluded_reason** — what the reason SHOULD be: set it when the number should not be compared across papers at all (whether the row is then wrong depends on its stored value: "Rows that are already excluded" below):
+- `intervention`: a non-default change to generation or to the model at inference — budget forcing, appended "Wait"
+  tokens, thinking-switch methods, steering, KV-cache compression or pruning at inference, a decoding or inference
+  method the paper itself proposes. Standard harness settings are NOT interventions and stay comparable: temperature,
+  top_p, max tokens, thinking on/off, number of shots, prompt template, answer extraction, grader, inference library.
+- `prompt_variant`: a prompt condition the paper itself varies as an experimental arm next to the model's plain row
+  (task-description prepending, persona or system-prompt variants, CoT-trigger comparisons, adversarial prefixes,
+  "w/ hint"). The paper's own standard prompt is NOT a variant, however unusual. Few-shot / in-context examples are
+  NOT a variant either, whatever their number or source: shot count is an ordinary covariate.
+- `verifier`: a reward model or confidence signal selected the answer (best-of-N with a scorer, weighted voting).
+  An LLM judge that only GRADES each answer selects nothing: it is the benchmark's grader (AlpacaEval, MT-Bench,
+  an open-QA, caption or safety set scored by GPT-4o), so the reason stays null.
+- `pipeline`: tools, retrieval, agents or other components the benchmark does not itself require.
+- `multi_checkpoint`: more than one model produced the number.
+- `other`: excluded for another reason; explain.
+Otherwise `excluded_reason` is null.
+
+`evidence`: the table row as printed (short) and one sentence on why. The caption is given once above the rows; do not repeat it.
+
+
+## Rows that are already excluded, and precision
+
+**Stored excluded_reason.** A row may carry a stored `excluded_reason` (pipeline, verifier, ...). Judge it like any
+other field: your `excluded_reason` is what the reason SHOULD be (null if the number is comparable across papers). If
+the stored value and yours disagree on WHETHER to exclude (one null, the other not), the row is wrong. If both exclude
+but for different reasons, the row is correct and you say so in `evidence`. A correctly excluded row with every other
+check passing is `correct`. A row excluded when it should not be, with no other failing check, is wrong with
+error_type `other`.
+
+**precision** is the numeric precision the run used (a quantised format such as fp8 / int4 / awq / gguf-q4_k_m, or a
+stated bf16 / fp16 / fp32; null = the paper does not say). It is a covariate, not part of the cell: a quantised run
+named with the full-precision model is NOT wrong_model, and a wrong precision value alone does not make the row wrong.
+
+## Correct the row
+
+After the verdict, say what the row SHOULD be:
+- `action` "keep": the row is right as given; `cell` repeats its values.
+- `action` "fix": a row for this number should exist, but a field is wrong (a benchmark named after its metric or with a breakdown label it does not need, base vs instruct, the scale, aggregation / k, turns, the exclusion or its reason). `cell` holds its eleven fields (listed under "Output") as they should be.
+- `action` "no_row": the number should not be a row at all: not printed, not a performance score, an average over different benchmarks, a per-category column printed beside the benchmark's overall score, a trained or method row with no release of its own, not a model. `cell` is null.
+An excluded row is still a row: a number that should be excluded is "keep" or "fix" with `excluded_reason` set. `cell.sample` says whether the paper ran the whole benchmark (rules below); `cell.benchmark` is always the benchmark's own name. `verdict` stays the rubric's: a fix that changes only covariates (k of an avg@k, temperature) or only the exclusion REASON when both exclude leaves `verdict` "correct".
+`cell.base_model` is the Hugging Face repo name without the org (the canonical id in the NAME LOOKUP, without its org, when one is given); `score` exactly as printed; `score_scale` percent (0-100), fraction (0-1) or raw (anything else).
+
+Name the model and the benchmark by the rules the extractor follows:
+
+**Name the benchmark, don't describe it.** `benchmark` is what the eval is CALLED, in the shortest form that still identifies it: "GSM8K", "MATH-500", "LiveCodeBench v5", "GPQA Diamond", "MMLU (dev)", "RefCOCO (testA)". Keep a qualifier that picks out a different split or subset — those are different data and must stay in the name. Drop words that merely explain, and never add a turn count of your own: "Multi-turn Conversation (GSM8K adapted)" is `benchmark` "GSM8K" with `turns` "multi". A name the field actually uses keeps its words ("BFCL V3 Multi Turn"). If the string reads like a phrase rather than a name, you copied a column header. A column header is often SHORTER than the benchmark: a "MATH" column in a paper whose text says it evaluates on MATH-500 is "MATH-500", a "GPQA" column in a paper that uses GPQA Diamond is "GPQA Diamond". Name what the text says was run.
+Whether the paper ran the WHOLE benchmark is a separate field, `sample`, never part of the name. "full": the benchmark as published, including a PUBLISHED subset or version with its own name, which is a standard benchmark ("MATH-500", "GPQA Diamond", "SWE-Bench Lite", "SWE-Bench Verified", "LiveCodeBench v5"). "random_sample": a RANDOM sample the paper drew itself ("we randomly sample 1000 instances", "100 randomly selected GSM8K problems"); it estimates the same quantity, so it stays in the benchmark's cell, its size in `subset_size`. "other_modif": anything else the paper did to the benchmark — a CURATED or filtered selection (items picked for a property, filtered by difficulty, hand-verified, only the items with tutorials, one site or one task-type of the benchmark, "200 high-quality pairs from MathVerse"), a TRANSLATED version (a "MMLU" column in a table of Kazakh evaluations whose setup says MMLU was machine-translated; "GPQA" asked in Thai), or a modified one (images cropped, video withheld, answers perturbed, the task protocol changed). An "other_modif" number is not comparable with the benchmark, and it is kept out of its cell by this field. In every case `benchmark` is the benchmark's own name ("MathVerse", "MMLU", "OSWorld"): never write the selection or the modification into the name; say what it is in `eval_setting`. A fully custom eval set keeps the paper's own name, with `sample` "full".
+
+**base_model**: the model's Hugging Face name — the repo name without the org ("Qwen2.5-7B-Instruct", "Gemma-2-9B-it", "DeepSeek-R1-Distill-Qwen-7B"). Use it even when the paper prints a nickname or shorthand: resolve from context, so "7B-D" or "Llama-8B-It" become the full name, and a "Qwen3-8B-Distill" the paper says was distilled from DeepSeek is "DeepSeek-R1-0528-Qwen3-8B". A closed model with no Hugging Face repo keeps its vendor name ("GPT-4o"). If you cannot resolve it, keep the name exactly as printed. Extract each model size separately.
+Name the VARIANT the paper evaluated. Many models are released as both a base and an instruct/chat checkpoint ("Qwen2.5-7B" and "Qwen2.5-7B-Instruct", "gemma-3-12b-pt" and "gemma-3-12b-it"); a table often prints only "Qwen2.5-7B" or "Gemma-3-12B". Read the setup text for which one was used — "instruction-tuned", "chat model", "the Instruct version", a chat template, "base model", "pretrained checkpoint" — and write that checkpoint's full name. The paper's framing counts as saying: a pretraining paper comparing its base model "against comparable base models", or a table that lists other models by their base releases ("gemma-3-12b-pt", "Llama-3.1-8B"), compares base checkpoints — a bare "Qwen3-8B" there is "Qwen3-8B-Base". Only when the paper never says, keep the name exactly as printed.
+`base_model` names a CHECKPOINT, never a method. For a trained row it is the checkpoint the training started from — a "GRPO" or "Rejection Sampling (RFT)" row under "Qwen3-8B" is `base_model` "Qwen3-8B" with `number_is` "trained_by_this_paper", not "Qwen3-8B + GRPO" or "RFT (Qwen3-8B)". The method goes in `notes` when the record has that field.
+A RELEASED trained model is its own checkpoint and keeps its own release name: rows for "L1-Max", "Thinkless", "RLPR", "Klear-Reasoner" or "DeepScaleR" are "L1-Qwen-1.5B-Max", "Thinkless-1.5B-RL-DeepScaleR", "RLPR-Llama3.1-8B-Inst", "Klear-Reasoner-8B", "DeepScaleR-1.5B-Preview" — never the model they were trained from, even when the table groups them under that model's heading. Filing a released model's score under its base model puts an RL result in the base model's cell, which is the one error this dataset cannot absorb. Only a method row with no release of its own (a "GRPO" row this paper or another ran) takes the starting checkpoint's name.
+
+**benchmark**: standardize to "MATH-500", "AMC 2023", "AIME 2024", "AIME 2025", "GPQA Diamond", "LiveCodeBench", "HumanEval", "MBPP", "GSM8K", "Minerva Math", "OlympiadBench". Keep the paper's name if not listed. Record each benchmark's HEADLINE score only. When a table breaks one benchmark down by category, task type or subject (MEGA-Bench Knowledge / Mathematics / … / Core; ALFWorld Pick / Look / … / All; MATH-500 by subject), record only the benchmark's own overall column ("Core", "All", "Overall"), under the benchmark's PLAIN name — "ALFWorld", never "ALFWorld (All)" — and not the breakdown columns. If the table prints no overall for that benchmark, record the breakdown columns as printed. Skip averages taken across DIFFERENT benchmarks ("Avg." over AIME / AMC / MATH-500): they are not a benchmark. Separately evaluated splits are different benchmarks, not categories ("RefCOCO (testA)" and "RefCOCO (testB)"; "MMLU" and "MMLU-Pro") — keep each.
+
+## Rulings that settle common cases
+
+**metric** is not one of the checks. A wrong `metric` label (an attack success rate stored as "accuracy", "pass@1"
+for a number the paper reports as avg@16) is a `fix` with `verdict` "correct": put the measure the paper names, short,
+in `cell.metric` ("ASR", "accuracy", "pass@1", "F1"). Only check 4 (not a performance score) makes the number wrong.
+
+**A benchmark broken down with no overall.** When a table breaks one benchmark down by category, task type, subject or
+condition and prints NO overall column for it, each breakdown column is a row that must stay OUT of the plain
+benchmark's cell: either name it "<benchmark> (<column as printed>)" ("PrivaCI-Bench (GDPR)", "nuScenes (Sunny)"), or
+keep the plain name with `sample` "other_modif". Both are correct if the rest holds: when the stored row already uses
+either form, keep it and never convert one form into the other. Only the plain name with `sample` "full" is
+wrong_benchmark. When the overall IS printed, only the overall is a row, under the plain name, and the breakdown columns
+are `no_row`. A separately evaluated split keeps its name too ("RefCOCO (testA)", "WebGuard (Cross-Action)").
+
+**Covariates.** A fix that changes only covariates (k of an avg@k, precision, metric), or only the exclusion REASON
+when both exclude, keeps `verdict` "correct".
+
+## Output
+
+The decoder enforces the output format, so do not plan, discuss or draft it. You return one JSON object `{"rows": [...]}`
+with exactly one entry per `row_id`, in the order given, each with these keys in this order: `row_id`, `evidence`,
+`verdict`, `error_type`, `excluded_reason`, `action`, `cell`. `cell` is null for `no_row`; otherwise it has exactly these
+eleven fields: `base_model`, `benchmark`, `sample`, `score`, `metric`, `score_scale`, `aggregation`, `k`, `turns`,
+`excluded_reason`, `precision`. The other fields shown with a row (`eval_setting`, `table_caption`, `notes`,
+`score_source`, `score_pct`) are context: they are not judged, not corrected, and never go in `cell`. Judge only the
+rows given; do not list cells the extractor missed.
+
+## How to work
+
+Settle each question once. Rows that share a column, a condition or a model pattern can be decided together. When a
+row is decided, move on: do not re-check fields you already decided, do not end with a sweep over every field, and do
+not write the JSON in your thinking. When the rules leave a case open, pick the reading that keeps the number's
+meaning comparable across papers, say so in `evidence`, and move on.
+
+After the rows is an offline NAME LOOKUP: the Hugging Face releases of the row's model (base and instruct siblings from one publisher), the repos the paper itself links when there are any, and how the corpus of papers prints its benchmark, with variants. Use it for items 2 and 3: check whether the paper evaluated the base or the instruct release, and whether the benchmark the paper ran is the plain benchmark or a translated, modified, subset or split version that has its own name. The lookup cannot tell you which one the paper used; only the paper text can. A name the lookup does not know is NOT evidence of an error.
+
+## One table at a time
+
+You are given ALL the rows the extractor emitted from ONE table of the paper (same `table_caption`), each with a
+`row_id`. Judge and correct every one of them by the rules above. Use the other rows of the table: the same model,
+column or condition is usually printed the same way across them.

@@ -1,0 +1,13 @@
+action	group	pattern	note
+keep	gui	screen[- ]?spot|os[- ]?world[- ]?g(\b|[- ]?r)|osworldg|mmbench[- ]?gui|android[- ]?control|gui[- ]?odyssey|^mind2web|omniact|gui[- ]?act|agentnetbench	GUI grounding / offline action prediction: one screenshot in, one action out, no environment loop
+keep	judge	webprm	judging agent trajectories (a reward-model benchmark), no tool use
+keep	search	^frames$|seal[- ]?0|travelplanner|search[- ]?based qa|search[- ]?augmented	QA meant for search; the benchmark needs no tool (a paper that adds search is already pipeline)
+exclude	agent	\bswe[- ]?(bench|multilingual|gym|smith)|\bmulti[- ]?swe|issueloc	SWE-bench family
+exclude	agent	terminal[- ]?bench	Terminal-Bench
+exclude	agent	\baider	Aider, Aider Polyglot (needs the aider harness)
+exclude	agent	(visual)?web[- ]?arena|webvoyager|online[- ]?mind2web|workarena|deepshop|webtailbench|webwalker	web agents
+exclude	agent	browse[- ]?comp|xbench[- ]?deepsearch|\bgaia|deepsearchqa|deep ?research ?bench|researchrubrics|\bmm[- ]?search|hr[- ]?mmsearch|apex[- ]?agents|agents' last exam|toolathlon	browsing / deep research
+exclude	agent	\bos[- ]?world|android[- ]?world|androidlab|mobileworld|windows ?agent ?arena|lifelong ?agent ?bench	OS / phone agents (OSWorld-G is matched by gui above)
+exclude	agent	app[- ]?world|agent[- ]?dojo|injecagent|agent[- ]?harm|agent[- ]?safety[- ]?bench|medagentbench|science[- ]?agent[- ]?bench|mle[- ]?bench|tool[- ]?sandbox|\b(τ|tau)\^?\{?[²2]?\}?\$?[- ]?bench|\btau2\b|acebench[- ]?agent	tool-calling environments
+exclude	env	alf[- ]?world|science[- ]?world|\bsciworld|web[- ]?shop|baby[- ]?ai|\bjericho|\bcrafter|eb[- ]?navigation|text[- ]?world	interactive text / embodied environments: observations enter the context
+exclude	fcall	\bbfcl|api[- ]?bank|stable[- ]?tool[- ]?bench|\btool[- ]?bench|tool[- ]?alpaca|when2call|\bnestful|^tool[- ]?use$	function calling
